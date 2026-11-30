@@ -48,4 +48,19 @@ describe("Video Agent", () => {
   it("rejects incompatible model output", async () => {
     await expect(runVideoAnalysis([frame], async () => response("not-json"))).rejects.toMatchObject({ code: "INVALID_AI_RESPONSE" });
   });
+
+  it("retries without responseFormat and excludes the failed free vision model", async () => {
+    const requests: AiRequest[] = [];
+    const result = await runVideoAnalysis([frame], async (request) => {
+      requests.push(request);
+      return requests.length === 1 ? response("{\"sequenceEvents\": [}") : response(videoResult);
+    });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].responseFormat).toBeDefined();
+    expect(requests[1].responseFormat).toBeUndefined();
+    expect(requests[1].model).toBeUndefined();
+    expect(requests[1].excludeModels).toContain(requests[0].model);
+    expect(JSON.parse(result.content).sequenceEvents[0].timestampMs).toBe(1000);
+  });
 });

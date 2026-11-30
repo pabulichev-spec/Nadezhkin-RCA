@@ -177,6 +177,18 @@ function degradedRcaResult(): string {
   });
 }
 
+function videoAgentUnavailableFinding() {
+  return JSON.stringify({
+    sequenceEvents: [],
+    visibleFacts: [],
+    possibleDefects: [],
+    hypotheses: [],
+    missingData: ["Video Agent временно не получил совместимый бесплатный ответ; видео нужно проверить повторно."],
+    recommendedChecks: ["Продолжить RCA по narrative, текстовым, фото- и документальным свидетельствам; не считать видео-гипотезу подтверждённой."],
+    confidence: 0,
+  });
+}
+
 function agentRequest(base: AiRequest, role: FreeAgentRole, system: string, user: string, responseFormat: Record<string, unknown>): AiRequest {
   return { ...base, task: "RCA", agentRole: role, model: allowlistedModelIds(role)[0], messages: [...base.messages, { role: "system", content: system }, { role: "user", content: user }], responseFormat, reasoning: { enabled: false }, maxTokens: Math.min(base.maxTokens ?? 5000, 1800) };
 }
@@ -238,6 +250,7 @@ export async function runRcaOrchestrator(
   const correlationId = options?.correlationId ?? createRcaCorrelationId();
   const { photoImages = [], videoFrames = [], documentFiles = [], ...baseRequest } = base;
   let enrichedBase: AiRequest = baseRequest;
+  let videoUnavailable = false;
 
   if (photoImages.length) {
     logRcaEvent({ correlationId, stage: "photo", outcome: "started" });
@@ -271,7 +284,16 @@ export async function runRcaOrchestrator(
       };
     } catch (error) {
       logRcaEvent({ correlationId, stage: "video", outcome: "failed", error });
-      throw new RcaPipelineError("video", correlationId, error);
+      const cause = error instanceof RcaPipelineError ? error.cause : error;
+      if (!isRecoverableFreeAiError(cause)) throw new RcaPipelineError("video", correlationId, error);
+      videoUnavailable = true;
+      enrichedBase = {
+        ...enrichedBase,
+        messages: [...enrichedBase.messages, {
+          role: "user",
+          content: `РЕЗУЛЬТАТ VIDEO AGENT (degraded mode):\n${videoAgentUnavailableFinding()}\nПродолжи RCA по narrative, текстовым, фото- и документальным доказательствам. Не выдумывай наблюдения по видео и укажи его недоступность в missingData.`,
+        }],
+      };
     }
   }
 
@@ -348,7 +370,7 @@ export async function runRcaOrchestrator(
   );
   const { finding: criticFinding } = await runFindingAgent(provider, criticRequest, "critic", correlationId);
 
-  const composePrompt = `Собери итоговый RCA-отчёт по исходному кейсу. Analyst:\n${JSON.stringify(analystFinding)}\nCritic:\n${JSON.stringify(criticFinding)}\n\nСохрани только проверяемые факты. Гипотезы не называй подтверждённой причиной. Используй только evidenceRefs из: ${JSON.stringify(knownEvidenceRefs)} или narrative/case narrative. Верни полный JSON по исходной PumpRCA response schema, включая четыре RCA-блока и SMART. При недостатке данных снизь confidence и заполни openQuestions и structuredRca.missingData.`;
+  const composePrompt = `Собери итоговый RCA-отчёт по исходному кейсу. Analyst:\n${JSON.stringify(analystFinding)}\nCritic:\n${JSON.stringify(criticFinding)}\n\nСохрани только проверяемые факты. Гипотезы не называй подтверждённой причиной. Используй только evidenceRefs из: ${JSON.stringify(knownEvidenceRefs)} или narrative/case narrative. Верни полный JSON по исходной PumpRCA response schema, включая четыре RCA-блока и SMART. При недостатке данных снизь confidence и заполни openQuestions и structuredRca.missingData.${videoUnavailable ? " Обязательно добавь в structuredRca.missingData, что Video Agent не получил совместимый бесплатный ответ; не выдумывай наблюдения по видео." : ""}`;
   let lastError: unknown;
   const attemptedComposerModels: string[] = [];
   const composerModels = allowlistedModelIds("composer");
@@ -368,6 +390,9 @@ export async function runRcaOrchestrator(
       }, "composer", correlationId);
       attemptedComposerModels.push(composed.model);
       const validated = normalizeAndValidateRca(composed.content, { knownEvidenceRefs });
+      if (videoUnavailable && !validated.structuredRca.missingData.some((item) => item.includes("Video Agent"))) {
+        validated.structuredRca.missingData.push("Video Agent временно не получил совместимый бесплатный ответ; видео нужно проверить повторно.");
+      }
       logRcaEvent({ correlationId, stage: "validation", outcome: "succeeded", response: composed });
       return { ...composed, content: JSON.stringify(validated) };
     } catch (error) {

@@ -105,6 +105,31 @@ function normalizeVideoResult(content: string, frames: VideoFrameInput[]): Video
   };
 }
 
+function videoRequest(frames: VideoFrameInput[], options?: { model?: string; excludeModels?: string[]; responseFormat?: Record<string, unknown> }): AiRequest {
+  const content: Exclude<AiRequest["messages"][number]["content"], string> = [
+    { type: "text", text: `Проанализируй ${frames.length} кадров видео. Временные метки указаны в миллисекундах. Сгруппируй только реально наблюдаемые события по времени.` },
+  ];
+  for (const frame of [...frames].sort((a, b) => a.timestampMs - b.timestampMs)) {
+    content.push({ type: "text", text: `Кадр ${frame.timestampMs} мс${frame.note ? `. Примечание: ${frame.note}` : ""}` });
+    content.push({ type: "image_url", image_url: { url: frame.imageData, detail: "low" } });
+  }
+  return {
+    task: "VIDEO_ANALYSIS",
+    agentRole: "vision",
+    model: options && Object.prototype.hasOwnProperty.call(options, "model")
+      ? options.model
+      : allowlistedModelIds("vision")[0],
+    excludeModels: options?.excludeModels,
+    messages: [
+      { role: "system", content: VIDEO_SYSTEM_PROMPT },
+      { role: "user", content },
+    ],
+    ...(options?.responseFormat ? { responseFormat: options.responseFormat } : {}),
+    reasoning: { enabled: false },
+    maxTokens: 1800,
+  };
+}
+
 export async function runVideoAnalysis(
   frames: VideoFrameInput[],
   provider: (request: AiRequest) => Promise<AiResponse> = callFreeProvider,
@@ -120,27 +145,33 @@ export async function runVideoAnalysis(
   if (frames.reduce((total, frame) => total + frame.imageData.length, 0) > 24_000_000) {
     throw new AiGatewayError("INVALID_AI_RESPONSE", "Video frames exceed the 24 MB analysis limit.");
   }
-  const content: Exclude<AiRequest["messages"][number]["content"], string> = [
-    { type: "text", text: `Проанализируй ${frames.length} кадров видео. Временные метки указаны в миллисекундах. Сгруппируй только реально наблюдаемые события по времени.` },
-  ];
-  for (const frame of [...frames].sort((a, b) => a.timestampMs - b.timestampMs)) {
-    content.push({ type: "text", text: `Кадр ${frame.timestampMs} мс${frame.note ? `. Примечание: ${frame.note}` : ""}` });
-    // Low detail is intentional: the client already downsizes frames and the
-    // mobile path must remain reliable on long videos and constrained networks.
-    content.push({ type: "image_url", image_url: { url: frame.imageData, detail: "low" } });
+  let lastError: unknown;
+  const attemptedModels: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const requestedModel = attempt === 0 ? allowlistedModelIds("vision")[0] : undefined;
+    try {
+      const response = await provider(videoRequest(frames, {
+        model: requestedModel,
+        excludeModels: attemptedModels,
+        // Some free vision routes accept images but reject response_format.
+        // The second bounded attempt keeps the same strict server validation.
+        responseFormat: attempt === 0 ? VIDEO_RESPONSE_FORMAT : undefined,
+      }));
+      attemptedModels.push(response.model);
+      const normalized = normalizeVideoResult(response.content, frames);
+      return { ...response, content: JSON.stringify(normalized) };
+    } catch (error) {
+      lastError = error;
+      if (!(error instanceof AiGatewayError) || ![
+        "FREE_QUOTA_EXCEEDED",
+        "MODEL_UNAVAILABLE",
+        "PROVIDER_UNAVAILABLE",
+        "INVALID_AI_RESPONSE",
+        "REQUEST_BLOCKED_BY_ZERO_COST_POLICY",
+      ].includes(error.code)) throw error;
+      const failedModel = error.modelId ?? requestedModel;
+      if (failedModel && !attemptedModels.includes(failedModel)) attemptedModels.push(failedModel);
+    }
   }
-  const response = await provider({
-    task: "VIDEO_ANALYSIS",
-    agentRole: "vision",
-    model: allowlistedModelIds("vision")[0],
-    messages: [
-      { role: "system", content: VIDEO_SYSTEM_PROMPT },
-      { role: "user", content },
-    ],
-    responseFormat: VIDEO_RESPONSE_FORMAT,
-    reasoning: { enabled: false },
-    maxTokens: 1800,
-  });
-  const normalized = normalizeVideoResult(response.content, frames);
-  return { ...response, content: JSON.stringify(normalized) };
+  throw lastError instanceof Error ? lastError : new AiGatewayError("INVALID_AI_RESPONSE", "Video Agent did not produce a compatible free response.");
 }

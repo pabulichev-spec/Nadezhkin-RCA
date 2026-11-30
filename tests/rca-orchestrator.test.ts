@@ -169,6 +169,29 @@ describe("multi-agent RCA orchestration", () => {
     expect(requests[2].messages.some((message) => typeof message.content === "string" && message.content.includes("РЕЗУЛЬТАТ ОТДЕЛЬНОГО VIDEO AGENT"))).toBe(true);
   });
 
+  it("continues the full RCA and preserves all cause fields when Video Agent has no compatible free response", async () => {
+    const requests: AiRequest[] = [];
+    const provider = async (request: AiRequest) => {
+      requests.push(request);
+      if (request.task === "VIDEO_ANALYSIS") throw new AiGatewayError("INVALID_AI_RESPONSE", "structured output rejected", 400, request.model);
+      if (request.agentRole === "analyst" || request.agentRole === "critic") return response(finding);
+      return response(final);
+    };
+
+    const result = await runRcaOrchestrator({
+      ...base,
+      videoFrames: [{ evidenceRef: "pump-video.mp4", timestampMs: 2500, imageData: "data:image/jpeg;base64,ZmFrZQ==" }],
+    }, ["pump-video.mp4", "shift-log"], { enabled: true, technicalExpertEnabled: false, provider });
+
+    const parsed = JSON.parse(result.content);
+    expect(requests.map((request) => request.task)).toEqual(["VIDEO_ANALYSIS", "VIDEO_ANALYSIS", "RCA", "RCA", "RCA"]);
+    expect(requests[2].messages.some((message) => typeof message.content === "string" && message.content.includes("Video Agent временно не получил совместимый бесплатный ответ"))).toBe(true);
+    expect(parsed.physicalCause).toBeTruthy();
+    expect(parsed.humanFactor).toBeTruthy();
+    expect(parsed.systemicCause).toBeTruthy();
+    expect(parsed.structuredRca.missingData).toContain("Video Agent временно не получил совместимый бесплатный ответ; видео нужно проверить повторно.");
+  });
+
   it("preserves Photo Agent findings when Video Agent also runs", async () => {
     const requests: AiRequest[] = [];
     const photo = JSON.stringify({ visibleFacts: ["На корпусе виден след жидкости"], possibleDefects: [], hypotheses: [], missingData: ["Нет данных о давлении"], recommendedChecks: ["Осмотреть корпус"], confidence: 80 });
