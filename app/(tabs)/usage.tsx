@@ -42,20 +42,28 @@ export default function UsageScreen() {
   const totalCalls = usage.rcaCalls + usage.chatCalls;
   const cacheTotal = usage.cacheHits + usage.cacheMisses;
   const hitRate = cacheTotal > 0 ? Math.round((usage.cacheHits / cacheTotal) * 100) : 0;
+  const periodStart = useMemo(() => {
+    if (period === "Все время") return undefined;
+    const days = period === "7 дней" ? 7 : 30;
+    const start = new Date();
+    start.setDate(start.getDate() - days);
+    return start.getTime();
+  }, [period]);
+  const periodInvestigations = useMemo(() => periodStart === undefined ? domain.investigations : domain.investigations.filter((item) => new Date(item.updatedAt).getTime() >= periodStart), [domain.investigations, periodStart]);
   const statusRows = useMemo(() => {
     const rows = [
-      { label: "Активные", value: domain.investigations.filter((item) => ["DRAFT", "DATA_COLLECTION", "ANALYSIS"].includes(item.status)).length, color: colors.primary },
-      { label: "На проверке", value: domain.investigations.filter((item) => ["PENDING_REVIEW", "APPROVAL"].includes(item.status)).length, color: colors.warning },
-      { label: "Закрытые", value: domain.investigations.filter((item) => ["APPROVED", "CLOSED"].includes(item.status)).length, color: colors.success },
+      { label: "Активные", value: periodInvestigations.filter((item) => ["DRAFT", "DATA_COLLECTION", "ANALYSIS"].includes(item.status)).length, color: colors.primary },
+      { label: "На проверке", value: periodInvestigations.filter((item) => ["PENDING_REVIEW", "APPROVAL"].includes(item.status)).length, color: colors.warning },
+      { label: "Закрытые", value: periodInvestigations.filter((item) => ["APPROVED", "CLOSED"].includes(item.status)).length, color: colors.success },
     ];
     return rows;
-  }, [colors, domain.investigations]);
+  }, [colors, periodInvestigations]);
   const maxStatus = Math.max(...statusRows.map((row) => row.value), 1);
-  const reliabilityScore = domain.investigations.length ? Math.round((statusRows.find((row) => row.label === "Закрытые")?.value ?? 0) / domain.investigations.length * 1000) / 10 : 0;
-  const equipmentRows = useMemo(() => domain.pumps.map((pump) => ({
-    label: pump.assetTag || pump.equipmentType,
-    value: domain.investigations.filter((item) => item.pumpId === pump.id).length,
-  })).filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, 5), [domain]);
+  const reliabilityScore = periodInvestigations.length ? Math.round((statusRows.find((row) => row.label === "Закрытые")?.value ?? 0) / periodInvestigations.length * 1000) / 10 : 0;
+  const equipmentRows = useMemo(() => domain.equipment.map((equipment) => ({
+    label: equipment.assetTag || equipment.model,
+    value: periodInvestigations.filter((item) => item.pumpId === equipment.id).length,
+  })).filter((row) => row.value > 0).sort((a, b) => b.value - a.value).slice(0, 5), [domain.equipment, periodInvestigations]);
   const causeRows = useMemo(() => {
     const counts = new Map<string, number>();
     for (const cause of domain.causes) counts.set(cause.title, (counts.get(cause.title) ?? 0) + 1);
@@ -69,9 +77,9 @@ export default function UsageScreen() {
 
       <View style={styles.periodRow}>{["7 дней", "30 дней", "Все время"].map((item) => <Pressable key={item} onPress={() => setPeriod(item)} style={[styles.periodChip, { backgroundColor: period === item ? colors.primary : colors.surface, borderColor: period === item ? colors.primary : colors.border }]}><Text style={[styles.periodText, { color: period === item ? "#FFFFFF" : colors.muted }]}>{item}</Text></Pressable>)}</View>
 
-      <View style={styles.grid}><Stat label="Кейсов" value={String(domain.investigations.length)} colors={colors} icon="assignment" /><Stat label="Насосов" value={String(domain.pumps.length)} colors={colors} icon="settings-input-component" /><Stat label="Материалов" value={String(domain.evidence.length)} colors={colors} icon="perm-media" /><Stat label="Запросов к ИИ" value={String(totalCalls)} colors={colors} icon="auto-awesome" /></View>
+      <View style={styles.grid}><Stat label="Кейсов" value={String(domain.investigations.length)} colors={colors} icon="assignment" /><Stat label="Оборудования" value={String(domain.equipment.length)} colors={colors} icon="settings-input-component" /><Stat label="Материалов" value={String(domain.evidence.length)} colors={colors} icon="perm-media" /><Stat label="Запросов к ИИ" value={String(totalCalls)} colors={colors} icon="auto-awesome" /></View>
 
-      <View style={[styles.reliabilityCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={styles.cardHeading}><View><Text style={[styles.cardTitle, { color: colors.foreground }]}>Надёжность оборудования</Text><Text style={[styles.cardHint, { color: colors.muted }]}>Доля закрытых расследований · {period}</Text></View><Text style={[styles.reliabilityValue, { color: colors.success }]}>{reliabilityScore}%</Text></View><View style={styles.sparkline}>{statusRows.map((row, index) => <View key={row.label} style={styles.sparkColumn}><View style={[styles.sparkBar, { height: 18 + Math.min(row.value * 18, 58), backgroundColor: index === 2 ? colors.success : index === 1 ? colors.warning : colors.primary }]} /><Text style={[styles.sparkLabel, { color: colors.muted }]}>{index + 1}</Text></View>)}</View><Text style={[styles.cardText, { color: colors.muted }]}>Показатель считается по фактически сохранённым статусам кейсов и не является прогнозом.</Text></View>
+      <View style={[styles.reliabilityCard, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={styles.cardHeading}><View><Text style={[styles.cardTitle, { color: colors.foreground }]}>Надёжность оборудования</Text><Text style={[styles.cardHint, { color: colors.muted }]}>Доля закрытых расследований · {period} · {periodInvestigations.length} кейсов</Text></View><Text style={[styles.reliabilityValue, { color: colors.success }]}>{reliabilityScore}%</Text></View><View style={styles.sparkline}>{statusRows.map((row, index) => <View key={row.label} style={styles.sparkColumn}><View style={[styles.sparkBar, { height: 18 + Math.min(row.value * 18, 58), backgroundColor: index === 2 ? colors.success : index === 1 ? colors.warning : colors.primary }]} /><Text style={[styles.sparkLabel, { color: colors.muted }]}>{index + 1}</Text></View>)}</View><Text style={[styles.cardText, { color: colors.muted }]}>Показатель считается по фактически сохранённым статусам кейсов и не является прогнозом.</Text></View>
 
       <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}><View style={styles.cardHeading}><View><Text style={[styles.cardTitle, { color: colors.foreground }]}>Кейсы по статусам</Text><Text style={[styles.cardHint, { color: colors.muted }]}>Период: {period}</Text></View><MaterialIcons name="donut-small" size={22} color={colors.primary} /></View>{domain.investigations.length === 0 ? <Empty text="Недостаточно данных для распределения." colors={colors} /> : <View style={styles.chart}>{statusRows.map((row) => <View key={row.label} style={styles.barRow}><Text style={[styles.barLabel, { color: colors.muted }]}>{row.label}</Text><View style={[styles.barTrack, { backgroundColor: colors.background }]}><View style={[styles.barFill, { width: `${Math.max((row.value / maxStatus) * 100, row.value ? 5 : 0)}%`, backgroundColor: row.color }]} /></View><Text style={[styles.barValue, { color: row.color }]}>{row.value}</Text></View>)}</View>}</View>
 
