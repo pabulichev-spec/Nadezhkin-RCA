@@ -4,19 +4,18 @@ export type FreeAgentRole = "analyst" | "critic" | "composer" | "reserve" | "vis
 
 export const FREE_MODEL_ALLOWLIST: Readonly<Record<FreeAgentRole, readonly string[]>> = {
   // Exact free-only IDs. Every request is re-checked against the live registry and pricing.
-  analyst: ["dots-studio/dots-3-note-preview:free", "xingchen-agi/xing4.0-29b-a4b:free", "liquid/lfm-2.5-2.6b:free"],
-  critic: ["dots-studio/dots-3-note-preview:free", "liquid/lfm-2.5-2.6b:free", "xingchen-agi/xing4.0-29b-a4b:free"],
-  composer: ["dots-studio/dots-3-note-preview:free", "xingchen-agi/xing4.0-29b-a4b:free", "liquid/lfm-2.5-2.6b:free"],
+  analyst: ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"],
+  critic: ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"],
+  composer: ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"],
   // Text reserve routes; stale 404 IDs are deliberately not kept here.
   reserve: [
-    "dots-studio/dots-3-note-preview:free",
-    "xingchen-agi/xing4.0-29b-a4b:free",
-    "liquid/lfm-2.5-2.6b:free",
-    "nvidia/nemotron-3.5-lightning:free",
+    "baidu/ernie-5.5-flash-preview:free",
+    "particle-ai/particle-1:free",
+    "nvidia/nemotron-3.5-super-vl:free",
   ],
   // Super VL accepts text, image and video and supports structured output.
-  // Dots3 remains the image-capable fallback for photo/document-parser traffic.
-  vision: ["nvidia/nemotron-3.5-super-vl:free", "dots-studio/dots-3-note-preview:free"],
+  // Particle-1 is the image-capable fallback for photo/document-parser traffic.
+  vision: ["nvidia/nemotron-3.5-super-vl:free", "particle-ai/particle-1:free"],
 };
 
 const ALL_ALLOWLISTED_IDS = new Set(Object.values(FREE_MODEL_ALLOWLIST).flat());

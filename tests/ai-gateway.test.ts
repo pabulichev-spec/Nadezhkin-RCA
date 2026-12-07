@@ -52,7 +52,7 @@ describe("AI Gateway zero-cost policy", () => {
 
   it("tries every bounded free route after consecutive provider 429 responses", async () => {
     const routes = allowlistedModelIds("reserve");
-    expect(routes).toContain("nvidia/nemotron-3.5-lightning:free");
+    expect(routes).toContain("nvidia/nemotron-3.5-super-vl:free");
     expect(routes).not.toContain("poolside/laguna-s-2.1:free");
     const postModels: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -93,7 +93,7 @@ describe("AI Gateway zero-cost policy", () => {
   });
 
   it("retries a transient 503 on the same free route before failing over", async () => {
-    const routes = ["nvidia/nemotron-3.5-lightning:free"];
+    const routes = ["nvidia/nemotron-3.5-super-vl:free"];
     let completionCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);

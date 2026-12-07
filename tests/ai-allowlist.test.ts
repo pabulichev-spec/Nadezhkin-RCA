@@ -16,7 +16,7 @@ const model = (id: string, inputModalities = ["text"]): AiModel => ({
 
 describe("explicit free model allowlist", () => {
   it("prioritizes the currently verified free text route for RCA and reserve traffic", () => {
-    const verifiedRoute = "dots-studio/dots-3-note-preview:free";
+    const verifiedRoute = "baidu/ernie-5.5-flash-preview:free";
     expect(allowlistedModelIds("analyst")[0]).toBe(verifiedRoute);
     expect(allowlistedModelIds("critic")[0]).toBe(verifiedRoute);
     expect(allowlistedModelIds("composer")[0]).toBe(verifiedRoute);
