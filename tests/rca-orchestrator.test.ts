@@ -212,6 +212,25 @@ describe("multi-agent RCA orchestration", () => {
     expect(parsed.structuredRca.hypotheses.every((hypothesis: { status: string }) => hypothesis.status !== "CONFIRMED")).toBe(true);
   });
 
+  it("continues RCA when the live registry has no compatible free vision route", async () => {
+    const requests: AiRequest[] = [];
+    const provider = async (request: AiRequest) => {
+      requests.push(request);
+      if (request.task === "PHOTO_ANALYSIS") throw new AiGatewayError("VISION_UNAVAILABLE_FOR_CURRENT_FREE_POOL", "no compatible free vision model", 503, request.model);
+      if (request.agentRole === "analyst" || request.agentRole === "critic") return response(finding);
+      return response(final);
+    };
+
+    const parsed = JSON.parse((await runRcaOrchestrator({
+      ...base,
+      photoImages: [{ evidenceRef: "seal-leak.jpg", imageData: "data:image/jpeg;base64,ZmFrZQ==" }],
+    }, ["seal-leak.jpg"], { enabled: true, technicalExpertEnabled: false, provider })).content);
+
+    expect(requests.map((request) => request.task)).toEqual(["PHOTO_ANALYSIS", "PHOTO_ANALYSIS", "RCA", "RCA", "RCA"]);
+    expect(parsed.physicalCause).toBeTruthy();
+    expect(parsed.structuredRca.hypotheses.every((hypothesis: { status: string }) => hypothesis.status !== "CONFIRMED")).toBe(true);
+  });
+
   it("fills a non-empty safe degraded structured RCA from the user narrative without unknown evidence refs", async () => {
     const requests: AiRequest[] = [];
     const provider = async (request: AiRequest) => {

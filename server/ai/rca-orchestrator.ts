@@ -131,6 +131,7 @@ function isRecoverableFreeAiError(error: unknown): error is AiGatewayError {
   return error instanceof AiGatewayError && [
     "FREE_QUOTA_EXCEEDED",
     "MODEL_UNAVAILABLE",
+    "VISION_UNAVAILABLE_FOR_CURRENT_FREE_POOL",
     "PROVIDER_UNAVAILABLE",
     "INVALID_AI_RESPONSE",
     "OPENROUTER_NOT_CONFIGURED",

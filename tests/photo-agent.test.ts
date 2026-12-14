@@ -55,4 +55,14 @@ describe("Photo Agent", () => {
     expect(requests[1].excludeModels).toContain("nvidia/nemotron-3.5-super-vl:free");
     expect(JSON.parse(result.content).images[0].evidenceRef).toBe("seal.jpg");
   });
+
+  it("treats an unavailable verified vision pool as a recoverable free-AI error", async () => {
+    const requests: AiRequest[] = [];
+    await expect(runPhotoAnalysis([photo], async (request) => {
+      requests.push(request);
+      throw new AiGatewayError("VISION_UNAVAILABLE_FOR_CURRENT_FREE_POOL", "no compatible free vision model", 503, request.model);
+    })).rejects.toMatchObject({ code: "VISION_UNAVAILABLE_FOR_CURRENT_FREE_POOL" });
+    expect(requests).toHaveLength(2);
+    expect(requests[1].excludeModels).toContain("nvidia/nemotron-3.5-super-vl:free");
+  });
 });
