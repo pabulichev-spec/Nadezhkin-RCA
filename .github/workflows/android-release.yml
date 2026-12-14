@@ -109,7 +109,22 @@ jobs:
           fi
       - name: Build Release APK
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace --build-cache :app:assembleRelease
+        run: |
+          status=1
+          for attempt in 1 2 3 4; do
+            echo "Gradle release build attempt ${attempt}/4"
+            if ./gradlew --no-daemon --stacktrace --build-cache :app:assembleRelease; then
+              status=0
+              break
+            fi
+            status=$?
+            if [ "$attempt" -lt 4 ]; then
+              delay=$((attempt * 20))
+              echo "Gradle build failed (exit ${status}); retrying after ${delay}s for transient dependency/network failures."
+              sleep "$delay"
+            fi
+          done
+          exit "$status"
 
       - name: Verify APK metadata and production bundle
         env:
