@@ -4,6 +4,7 @@ import { normalizeAndValidateVision } from "./rca-validator";
 import { AiGatewayError, type AiRequest, type AiResponse } from "./types";
 import { VISION_RESPONSE_FORMAT, withVisionContractMessages } from "./vision-contract";
 import { callFreeProvider, getFreeProviderStatus } from "./provider-router";
+import { checkOpenRouterApiKey } from "./openrouter-provider";
 
 export async function runAiGateway(request: AiRequest): Promise<AiResponse> {
   // Every route is explicitly free-only; paid or unknown providers are never called.
@@ -40,6 +41,19 @@ export async function getAiGatewayStatus() {
   const routing = getFreeProviderStatus();
   if (!ENV.openRouterApiKey && !routing.omniRouteConfigured) {
     return { status: "NOT_CONFIGURED" as const, provider: "OpenRouter/OmniRoute", zeroCostOnly: true, modelCount: 0, routing };
+  }
+  if (ENV.openRouterApiKey) {
+    const keyStatus = await checkOpenRouterApiKey();
+    if (!keyStatus.ok) {
+      return {
+        status: keyStatus.kind === "invalid" ? "AUTH_ERROR" as const : "LIMITED" as const,
+        provider: "OpenRouter/OmniRoute",
+        zeroCostOnly: true,
+        modelCount: 0,
+        message: keyStatus.message,
+        routing,
+      };
+    }
   }
   try {
     const models = await listFreeModels();

@@ -14,9 +14,15 @@ export const FREE_MODEL_ALLOWLIST: Readonly<Record<FreeAgentRole, readonly strin
     "liquid/lfm-3-1.7b:free",
     "nvidia/nemotron-3.5-super-vl:free",
   ],
-  // Super VL accepts text, image and video and supports structured output.
-  // Muse Ember is the image-capable fallback for photo/document-parser traffic.
-  vision: ["nvidia/nemotron-3.5-super-vl:free", "meta/muse-ember-1.1:free"],
+  // Super VL and Muse Ember support multimodal structured output. Nano Omni is
+  // a zero-cost no-schema fallback, while OpenRouter's official free router
+  // filters the selected endpoint for image understanding and JSON support.
+  vision: [
+    "nvidia/nemotron-3.5-super-vl:free",
+    "meta/muse-ember-1.1:free",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "openrouter/free",
+  ],
 };
 
 const ALL_ALLOWLISTED_IDS = new Set(Object.values(FREE_MODEL_ALLOWLIST).flat());

@@ -11,6 +11,7 @@ import { AiGatewayError, type AiRequest, type AiResponse } from "./types";
 const FALLBACKABLE_ERRORS = new Set(["FREE_QUOTA_EXCEEDED", "MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "INVALID_AI_RESPONSE", "REQUEST_BLOCKED_BY_ZERO_COST_POLICY"]);
 const TRANSIENT_PROVIDER_STATUSES = new Set([502, 503, 504]);
 const TRANSIENT_RETRIES = 2;
+const KEY_CHECK_TIMEOUT_MS = 8_000;
 
 function waitForTransientRetry(attempt: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
@@ -18,6 +19,34 @@ function waitForTransientRetry(attempt: number) {
 
 function isVisionRequest(request: AiRequest) {
   return request.task === "PHOTO_ANALYSIS" || request.task === "VIDEO_ANALYSIS" || request.task === "DOCUMENT_ANALYSIS" || request.messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === "image_url" || part.type === "video_url" || part.type === "file"));
+}
+
+export type OpenRouterKeyStatus =
+  | { ok: true }
+  | { ok: false; kind: "invalid" | "unreachable"; message: string };
+
+/** Checks only the configured credential; it does not execute a model request. */
+export async function checkOpenRouterApiKey(apiKey = ENV.openRouterApiKey): Promise<OpenRouterKeyStatus> {
+  if (!apiKey) return { ok: false, kind: "invalid", message: "OpenRouter API key is not configured." };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), KEY_CHECK_TIMEOUT_MS);
+  try {
+    const response = await fetch("https://openrouter.ai/api/v1/key", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (response.ok) return { ok: true };
+    if (response.status === 401 || response.status === 403) {
+      return { ok: false, kind: "invalid", message: "OpenRouter credential is invalid or blocked." };
+    }
+    return { ok: false, kind: "unreachable", message: `OpenRouter key check returned HTTP ${response.status}.` };
+  } catch {
+    return { ok: false, kind: "unreachable", message: "OpenRouter key check timed out or could not be reached." };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function parseProviderError(status: number, body: string, modelId?: string): AiGatewayError {

@@ -231,6 +231,25 @@ describe("multi-agent RCA orchestration", () => {
     expect(parsed.structuredRca.hypotheses.every((hypothesis: { status: string }) => hypothesis.status !== "CONFIRMED")).toBe(true);
   });
 
+  it("continues RCA when Photo Agent receives an unexpected provider transport failure", async () => {
+    const requests: AiRequest[] = [];
+    const provider = async (request: AiRequest) => {
+      requests.push(request);
+      if (request.task === "PHOTO_ANALYSIS") throw new Error("socket closed");
+      if (request.agentRole === "analyst" || request.agentRole === "critic") return response(finding);
+      return response(final);
+    };
+
+    const parsed = JSON.parse((await runRcaOrchestrator({
+      ...base,
+      photoImages: [{ evidenceRef: "seal-leak.jpg", imageData: "data:image/jpeg;base64,ZmFrZQ==" }],
+    }, ["seal-leak.jpg"], { enabled: true, technicalExpertEnabled: false, provider })).content);
+
+    expect(requests.map((request) => request.task)).toEqual(["PHOTO_ANALYSIS", "PHOTO_ANALYSIS", "RCA", "RCA", "RCA"]);
+    expect(parsed.physicalCause).toBeTruthy();
+    expect(parsed.structuredRca.hypotheses.every((hypothesis: { status: string }) => hypothesis.status !== "CONFIRMED")).toBe(true);
+  });
+
   it("fills a non-empty safe degraded structured RCA from the user narrative without unknown evidence refs", async () => {
     const requests: AiRequest[] = [];
     const provider = async (request: AiRequest) => {

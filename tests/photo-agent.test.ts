@@ -65,4 +65,10 @@ describe("Photo Agent", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1].excludeModels).toContain("nvidia/nemotron-3.5-super-vl:free");
   });
+
+  it("normalizes an unexpected provider transport failure to a recoverable gateway error", async () => {
+    await expect(runPhotoAnalysis([photo], async () => {
+      throw new Error("socket closed");
+    })).rejects.toMatchObject({ code: "PROVIDER_UNAVAILABLE" });
+  });
 });

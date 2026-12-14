@@ -41,6 +41,8 @@ describe("explicit free model allowlist", () => {
     expect(ids.every((id) => !/^(openai|anthropic|google)\//.test(id))).toBe(true);
     expect(ids).toContain("nvidia/nemotron-3.5-super-vl:free");
     expect(ids).toContain("meta/muse-ember-1.1:free");
+    expect(ids).toContain("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free");
+    expect(ids).toContain("openrouter/free");
     expect(ids).not.toContain("baidu/ernie-5.5-flash-preview:free");
     expect(ids).not.toContain("particle-ai/particle-1:free");
     expect(ids).not.toContain("nvidia/nemotron-3-super-120b-a12b:free");
@@ -69,5 +71,10 @@ describe("explicit free model allowlist", () => {
     const id = "nvidia/nemotron-3.5-super-vl:free";
     expect(() => assertVerifiedFreeModel(model(id, ["text", "video"]), "vision")).not.toThrow();
     expect(() => assertVerifiedFreeModel(model(id, ["text", "image", "video"]), "vision")).not.toThrow();
+  });
+
+  it("accepts the verified Nano Omni and official free router vision fallbacks", () => {
+    expect(() => assertVerifiedFreeModel(model("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", ["text", "image", "video"]), "vision")).not.toThrow();
+    expect(() => assertVerifiedFreeModel(model("openrouter/free", ["text", "image"]), "vision")).not.toThrow();
   });
 });

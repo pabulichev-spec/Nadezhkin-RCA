@@ -7,6 +7,7 @@ import { AiGatewayError, type AiRequest, type AiResponse } from "./types";
 const FALLBACKABLE_ERRORS = new Set([
   "FREE_QUOTA_EXCEEDED",
   "MODEL_UNAVAILABLE",
+  "VISION_UNAVAILABLE_FOR_CURRENT_FREE_POOL",
   "PROVIDER_UNAVAILABLE",
   "INVALID_AI_RESPONSE",
 ]);

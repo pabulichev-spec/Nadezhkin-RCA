@@ -4,6 +4,8 @@ export const PREFERRED_FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free" a
 
 export const FREE_VISION_MODEL_FALLBACKS = [
   "meta/muse-ember-1.1:free",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "openrouter/free",
 ] as const;
 
 export const VISION_RESPONSE_FORMAT = {

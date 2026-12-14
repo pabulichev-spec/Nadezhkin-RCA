@@ -43,6 +43,12 @@ function photoRequest(photo: PhotoInput, options?: { model?: string; excludeMode
 
 const RECOVERABLE_PHOTO_ERRORS = ["FREE_QUOTA_EXCEEDED", "MODEL_UNAVAILABLE", "VISION_UNAVAILABLE_FOR_CURRENT_FREE_POOL", "PROVIDER_UNAVAILABLE", "INVALID_AI_RESPONSE", "REQUEST_BLOCKED_BY_ZERO_COST_POLICY"] as const;
 
+function normalizePhotoProviderError(error: unknown) {
+  return error instanceof AiGatewayError
+    ? error
+    : new AiGatewayError("PROVIDER_UNAVAILABLE", "Free vision provider request failed.");
+}
+
 export async function runPhotoAnalysis(
   photos: PhotoInput[],
   provider: (request: AiRequest) => Promise<AiResponse> = callFreeProvider,
@@ -80,9 +86,10 @@ export async function runPhotoAnalysis(
         lastError = undefined;
         break;
       } catch (error) {
-        lastError = error;
-        if (!(error instanceof AiGatewayError) || !RECOVERABLE_PHOTO_ERRORS.includes(error.code as typeof RECOVERABLE_PHOTO_ERRORS[number])) throw error;
-        const failedModel = error.modelId ?? requestedModel;
+        const normalizedError = normalizePhotoProviderError(error);
+        lastError = normalizedError;
+        if (!RECOVERABLE_PHOTO_ERRORS.includes(normalizedError.code as typeof RECOVERABLE_PHOTO_ERRORS[number])) throw normalizedError;
+        const failedModel = normalizedError.modelId ?? requestedModel;
         if (failedModel && !attemptedModels.includes(failedModel)) attemptedModels.push(failedModel);
       }
     }
