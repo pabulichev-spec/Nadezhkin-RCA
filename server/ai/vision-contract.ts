@@ -3,10 +3,7 @@ import type { AiMessage } from "./types";
 export const PREFERRED_FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free" as const;
 
 export const FREE_VISION_MODEL_FALLBACKS = [
-  "google/gemma-4-26b-a4b-it:free",
-  "google/gemma-4-31b-it:free",
-  "dots-studio/dots-3-note-preview:free",
-  "openrouter/free",
+  "meta/muse-ember-1.1:free",
 ] as const;
 
 export const VISION_RESPONSE_FORMAT = {

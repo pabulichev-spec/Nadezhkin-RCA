@@ -16,7 +16,7 @@ const model = (id: string, inputModalities = ["text"]): AiModel => ({
 
 describe("explicit free model allowlist", () => {
   it("prioritizes the currently verified free text route for RCA and reserve traffic", () => {
-    const verifiedRoute = "baidu/ernie-5.5-flash-preview:free";
+    const verifiedRoute = "meta/muse-ember-1.1:free";
     expect(allowlistedModelIds("analyst")[0]).toBe(verifiedRoute);
     expect(allowlistedModelIds("critic")[0]).toBe(verifiedRoute);
     expect(allowlistedModelIds("composer")[0]).toBe(verifiedRoute);
@@ -40,6 +40,9 @@ describe("explicit free model allowlist", () => {
     expect(ids).not.toContain("google/gemma-4-26b-a4b-it:free");
     expect(ids.every((id) => !/^(openai|anthropic|google)\//.test(id))).toBe(true);
     expect(ids).toContain("nvidia/nemotron-3.5-super-vl:free");
+    expect(ids).toContain("meta/muse-ember-1.1:free");
+    expect(ids).not.toContain("baidu/ernie-5.5-flash-preview:free");
+    expect(ids).not.toContain("particle-ai/particle-1:free");
     expect(ids).not.toContain("nvidia/nemotron-3-super-120b-a12b:free");
     expect(ids).not.toContain("poolside/laguna-s-2.1:free");
   });

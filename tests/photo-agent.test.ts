@@ -39,4 +39,20 @@ describe("Photo Agent", () => {
     await expect(runPhotoAnalysis(Array.from({ length: 11 }, (_, index) => ({ ...photo, evidenceRef: `${index}.jpg` })), async () => response(validResult))).rejects.toBeInstanceOf(AiGatewayError);
     await expect(runPhotoAnalysis([photo], async () => response("not-json"))).rejects.toMatchObject({ code: "INVALID_AI_RESPONSE" });
   });
+
+  it("retries a vision compatibility failure without structured output and keeps server validation", async () => {
+    const requests: AiRequest[] = [];
+    const result = await runPhotoAnalysis([photo], async (request) => {
+      requests.push(request);
+      if (requests.length === 1) throw new AiGatewayError("MODEL_UNAVAILABLE", "response_format is not supported", 400, request.model);
+      return response(validResult);
+    });
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0].responseFormat).toBeTruthy();
+    expect(requests[1].responseFormat).toBeUndefined();
+    expect(requests[1].model).toBeUndefined();
+    expect(requests[1].excludeModels).toContain("nvidia/nemotron-3.5-super-vl:free");
+    expect(JSON.parse(result.content).images[0].evidenceRef).toBe("seal.jpg");
+  });
 });

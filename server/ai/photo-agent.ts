@@ -22,6 +22,27 @@ function validatePhotoInput(photos: PhotoInput[]) {
   if (total > 24_000_000) throw new AiGatewayError("INVALID_AI_RESPONSE", "Photo evidence exceeds the 24 MB analysis limit.");
 }
 
+function photoRequest(photo: PhotoInput, options?: { model?: string; excludeModels?: string[]; responseFormat?: Record<string, unknown> }): AiRequest {
+  return {
+    task: "PHOTO_ANALYSIS",
+    agentRole: "vision",
+    model: options && Object.prototype.hasOwnProperty.call(options, "model") ? options.model : allowlistedModelIds("vision")[0],
+    excludeModels: options?.excludeModels,
+    messages: [
+      { role: "system", content: PHOTO_SYSTEM_PROMPT },
+      { role: "user", content: [
+        { type: "text", text: "Проведи визуальную инспекцию этого изображения. Не используй примечание как доказательство: " + (photo.note ? "Примечание (только контекст): " + photo.note : "примечание отсутствует") },
+        { type: "image_url", image_url: { url: photo.imageData, detail: "auto" } },
+      ] },
+    ],
+    ...(options?.responseFormat ? { responseFormat: options.responseFormat } : {}),
+    reasoning: { enabled: false },
+    maxTokens: 1400,
+  };
+}
+
+const RECOVERABLE_PHOTO_ERRORS = ["FREE_QUOTA_EXCEEDED", "MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "INVALID_AI_RESPONSE", "REQUEST_BLOCKED_BY_ZERO_COST_POLICY"] as const;
+
 export async function runPhotoAnalysis(
   photos: PhotoInput[],
   provider: (request: AiRequest) => Promise<AiResponse> = callFreeProvider,
@@ -35,29 +56,37 @@ export async function runPhotoAnalysis(
 
   // Analyze separately so every observation is bound to one exact evidence reference.
   for (const photo of photos) {
-    const response = await provider({
-      task: "PHOTO_ANALYSIS",
-      agentRole: "vision",
-      model: allowlistedModelIds("vision")[0],
-      messages: [
-        { role: "system", content: PHOTO_SYSTEM_PROMPT },
-        { role: "user", content: [
-          { type: "text", text: "Проведи визуальную инспекцию этого изображения. Не используй примечание как доказательство: " + (photo.note ? "Примечание (только контекст): " + photo.note : "примечание отсутствует") },
-          { type: "image_url", image_url: { url: photo.imageData, detail: "auto" } },
-        ] },
-      ],
-      responseFormat: VISION_RESPONSE_FORMAT,
-      reasoning: { enabled: false },
-      maxTokens: 1400,
-    });
-    let payload: unknown;
-    try { payload = parseJsonPayload(response.content); } catch { throw new AiGatewayError("INVALID_AI_RESPONSE", "Photo Agent returned invalid JSON."); }
-    const normalized = normalizeAndValidateVision(payload);
-    images.push({ evidenceRef: photo.evidenceRef, ...normalized });
-    promptTokens += response.usage.promptTokens ?? 0;
-    completionTokens += response.usage.completionTokens ?? 0;
-    providerName = response.provider;
-    modelName = response.model;
+    let lastError: unknown;
+    const attemptedModels: string[] = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const requestedModel = attempt === 0 ? allowlistedModelIds("vision")[0] : undefined;
+      try {
+        const response = await provider(photoRequest(photo, {
+          model: requestedModel,
+          excludeModels: attemptedModels,
+          // Some free vision endpoints accept images but reject response_format.
+          // The second attempt still passes through normalizeAndValidateVision.
+          responseFormat: attempt === 0 ? VISION_RESPONSE_FORMAT : undefined,
+        }));
+        attemptedModels.push(response.model);
+        let payload: unknown;
+        try { payload = parseJsonPayload(response.content); } catch { throw new AiGatewayError("INVALID_AI_RESPONSE", "Photo Agent returned invalid JSON."); }
+        const normalized = normalizeAndValidateVision(payload);
+        images.push({ evidenceRef: photo.evidenceRef, ...normalized });
+        promptTokens += response.usage.promptTokens ?? 0;
+        completionTokens += response.usage.completionTokens ?? 0;
+        providerName = response.provider;
+        modelName = response.model;
+        lastError = undefined;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (!(error instanceof AiGatewayError) || !RECOVERABLE_PHOTO_ERRORS.includes(error.code as typeof RECOVERABLE_PHOTO_ERRORS[number])) throw error;
+        const failedModel = error.modelId ?? requestedModel;
+        if (failedModel && !attemptedModels.includes(failedModel)) attemptedModels.push(failedModel);
+      }
+    }
+    if (lastError) throw lastError instanceof Error ? lastError : new AiGatewayError("INVALID_AI_RESPONSE", "Photo Agent did not produce a compatible free response.");
   }
 
   const result: PhotoAnalysisResult = { images };

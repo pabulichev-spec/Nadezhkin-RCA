@@ -156,7 +156,18 @@ function degradedFinding(stage: "analyst" | "critic"): AgentFinding {
   };
 }
 
-function degradedRcaResult(): string {
+function degradedRcaResult(options?: { knownEvidenceRefs?: string[]; hasNarrative?: boolean; missingData?: string[] }): string {
+  const evidenceRefs = options?.hasNarrative ? ["narrative"] : (options?.knownEvidenceRefs ?? []).filter(Boolean).slice(0, 3);
+  const facts = options?.hasNarrative
+    ? [{ statement: "Пользователь предоставил описание случая; содержание требует проверки по исходным материалам и измерениям.", source: "USER_PROVIDED", evidenceRefs }]
+    : [];
+  const symptoms = options?.hasNarrative
+    ? [{ statement: "В пользовательском описании заявлен симптом или событие отказа; техническая интерпретация не установлена.", evidenceRefs }]
+    : [];
+  const missingData = [
+    ...(options?.missingData ?? []),
+    "AI-анализ временно недоступен; физическая причина, человеческий фактор и системная причина требуют инженерной проверки.",
+  ];
   return JSON.stringify({
     executiveSummary: "Предварительный RCA не завершён: бесплатные AI-маршруты временно недоступны.",
     physicalCause: "Причина не установлена; технические данные требуют проверки инженером.",
@@ -173,7 +184,21 @@ function degradedRcaResult(): string {
     confidence: 0,
     openQuestions: ["Какие факты подтверждаются исходными материалами?", "Какие измерения необходимы для установления причины отказа?"],
     methodNotes: "Безопасный degraded mode: AI-анализ временно недоступен, поэтому причина не выдумывается и не считается подтверждённой.",
-    structuredRca: { facts: [], symptoms: [], hypotheses: [], missingData: ["Analyst/Critic/Composer не получили совместимый ответ от разрешённых бесплатных AI-маршрутов."] },
+    structuredRca: { facts, symptoms, hypotheses: [], missingData: [...new Set(missingData)] },
+  });
+}
+
+function photoAgentUnavailableFinding(photos: PhotoInput[]) {
+  return JSON.stringify({
+    images: photos.map((photo) => ({
+      evidenceRef: photo.evidenceRef,
+      visibleFacts: [],
+      possibleDefects: [],
+      hypotheses: [],
+      missingData: ["Photo Agent временно не получил совместимый бесплатный ответ; визуальные выводы по этому evidenceRef отсутствуют."],
+      recommendedChecks: ["Повторить анализ фото после восстановления бесплатного маршрута; не считать визуальную гипотезу подтверждённой."],
+      confidence: 0,
+    })),
   });
 }
 
@@ -251,6 +276,7 @@ export async function runRcaOrchestrator(
   const { photoImages = [], videoFrames = [], documentFiles = [], ...baseRequest } = base;
   let enrichedBase: AiRequest = baseRequest;
   let videoUnavailable = false;
+  let photoUnavailable = false;
 
   if (photoImages.length) {
     logRcaEvent({ correlationId, stage: "photo", outcome: "started" });
@@ -266,7 +292,16 @@ export async function runRcaOrchestrator(
       };
     } catch (error) {
       logRcaEvent({ correlationId, stage: "photo", outcome: "failed", error });
-      throw new RcaPipelineError("photo", correlationId, error);
+      const cause = error instanceof RcaPipelineError ? error.cause : error;
+      if (!isRecoverableFreeAiError(cause)) throw new RcaPipelineError("photo", correlationId, error);
+      photoUnavailable = true;
+      enrichedBase = {
+        ...enrichedBase,
+        messages: [...enrichedBase.messages, {
+          role: "user",
+          content: `РЕЗУЛЬТАТ PHOTO AGENT (degraded mode):\n${photoAgentUnavailableFinding(photoImages as PhotoInput[])}\nПродолжи RCA по narrative, текстовым, видео- и документальным доказательствам. Не выдумывай наблюдения по фото и укажи недоступность каждого photo evidenceRef в missingData.`,
+        }],
+      };
     }
   }
 
@@ -370,7 +405,7 @@ export async function runRcaOrchestrator(
   );
   const { finding: criticFinding } = await runFindingAgent(provider, criticRequest, "critic", correlationId);
 
-  const composePrompt = `Собери итоговый RCA-отчёт по исходному кейсу. Analyst:\n${JSON.stringify(analystFinding)}\nCritic:\n${JSON.stringify(criticFinding)}\n\nСохрани только проверяемые факты. Гипотезы не называй подтверждённой причиной. Используй только evidenceRefs из: ${JSON.stringify(knownEvidenceRefs)} или narrative/case narrative. Верни полный JSON по исходной PumpRCA response schema, включая четыре RCA-блока и SMART. При недостатке данных снизь confidence и заполни openQuestions и structuredRca.missingData.${videoUnavailable ? " Обязательно добавь в structuredRca.missingData, что Video Agent не получил совместимый бесплатный ответ; не выдумывай наблюдения по видео." : ""}`;
+  const composePrompt = `Собери итоговый RCA-отчёт по исходному кейсу. Analyst:\n${JSON.stringify(analystFinding)}\nCritic:\n${JSON.stringify(criticFinding)}\n\nСохрани только проверяемые факты. Гипотезы не называй подтверждённой причиной. Используй только evidenceRefs из: ${JSON.stringify(knownEvidenceRefs)} или narrative/case narrative. Верни полный JSON по исходной PumpRCA response schema, включая четыре RCA-блока и SMART. При недостатке данных снизь confidence и заполни openQuestions и structuredRca.missingData.${videoUnavailable ? " Обязательно добавь в structuredRca.missingData, что Video Agent не получил совместимый бесплатный ответ; не выдумывай наблюдения по видео." : ""}${photoUnavailable ? " Обязательно добавь в structuredRca.missingData, что Photo Agent не получил совместимый бесплатный ответ; не выдумывай наблюдения по фото." : ""}`;
   let lastError: unknown;
   const attemptedComposerModels: string[] = [];
   const composerModels = allowlistedModelIds("composer");
@@ -406,7 +441,15 @@ export async function runRcaOrchestrator(
   if (isRecoverableFreeAiError(lastError)) {
     logRcaEvent({ correlationId, stage: "composer", outcome: "failed", error: lastError });
     return {
-      content: degradedRcaResult(),
+      content: degradedRcaResult({
+        knownEvidenceRefs,
+        hasNarrative: base.messages.some((message) => message.role === "user" && (typeof message.content === "string" ? message.content.trim().length > 0 : message.content.some((part) => part.type === "text" && Boolean(part.text?.trim())))),
+        missingData: [
+          "Analyst/Critic/Composer не получили совместимый ответ от разрешённых бесплатных AI-маршрутов.",
+          ...(photoUnavailable ? ["Photo Agent недоступен: фото сохранены по исходным evidenceRef, но визуальные наблюдения не получены."] : []),
+          ...(videoUnavailable ? ["Video Agent недоступен: видео сохранено, но наблюдения по кадрам не получены."] : []),
+        ],
+      }),
       model: "local-degraded",
       provider: "openrouter",
       usage: { cost: 0 },

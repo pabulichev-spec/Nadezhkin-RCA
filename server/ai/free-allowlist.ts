@@ -4,18 +4,19 @@ export type FreeAgentRole = "analyst" | "critic" | "composer" | "reserve" | "vis
 
 export const FREE_MODEL_ALLOWLIST: Readonly<Record<FreeAgentRole, readonly string[]>> = {
   // Exact free-only IDs. Every request is re-checked against the live registry and pricing.
-  analyst: ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"],
-  critic: ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"],
-  composer: ["baidu/ernie-5.5-flash-preview:free", "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"],
+  analyst: ["meta/muse-ember-1.1:free", "z-ai/glm-5.3:free", "liquid/lfm-3-1.7b:free"],
+  critic: ["meta/muse-ember-1.1:free", "z-ai/glm-5.3:free", "liquid/lfm-3-1.7b:free"],
+  composer: ["meta/muse-ember-1.1:free", "z-ai/glm-5.3:free", "liquid/lfm-3-1.7b:free"],
   // Text reserve routes; stale 404 IDs are deliberately not kept here.
   reserve: [
-    "baidu/ernie-5.5-flash-preview:free",
-    "particle-ai/particle-1:free",
+    "meta/muse-ember-1.1:free",
+    "z-ai/glm-5.3:free",
+    "liquid/lfm-3-1.7b:free",
     "nvidia/nemotron-3.5-super-vl:free",
   ],
   // Super VL accepts text, image and video and supports structured output.
-  // Particle-1 is the image-capable fallback for photo/document-parser traffic.
-  vision: ["nvidia/nemotron-3.5-super-vl:free", "particle-ai/particle-1:free"],
+  // Muse Ember is the image-capable fallback for photo/document-parser traffic.
+  vision: ["nvidia/nemotron-3.5-super-vl:free", "meta/muse-ember-1.1:free"],
 };
 
 const ALL_ALLOWLISTED_IDS = new Set(Object.values(FREE_MODEL_ALLOWLIST).flat());

@@ -192,6 +192,47 @@ describe("multi-agent RCA orchestration", () => {
     expect(parsed.structuredRca.missingData).toContain("Video Agent временно не получил совместимый бесплатный ответ; видео нужно проверить повторно.");
   });
 
+  it("continues Analyst, Critic and Composer when Photo Agent has a recoverable free-AI error", async () => {
+    const requests: AiRequest[] = [];
+    const provider = async (request: AiRequest) => {
+      requests.push(request);
+      if (request.task === "PHOTO_ANALYSIS") throw new AiGatewayError("PROVIDER_UNAVAILABLE", "free vision pool unavailable", 503, request.model);
+      if (request.agentRole === "analyst" || request.agentRole === "critic") return response(finding);
+      return response(final);
+    };
+    const result = await runRcaOrchestrator({
+      ...base,
+      photoImages: [{ evidenceRef: "seal-leak.jpg", imageData: "data:image/jpeg;base64,ZmFrZQ==" }],
+    }, ["seal-leak.jpg"], { enabled: true, technicalExpertEnabled: false, provider });
+
+    const parsed = JSON.parse(result.content);
+    expect(requests.map((request) => request.task)).toEqual(["PHOTO_ANALYSIS", "PHOTO_ANALYSIS", "RCA", "RCA", "RCA"]);
+    expect(requests[2].messages.some((message) => typeof message.content === "string" && message.content.includes("seal-leak.jpg") && message.content.includes("degraded mode"))).toBe(true);
+    expect(parsed.physicalCause).toBeTruthy();
+    expect(parsed.structuredRca.hypotheses.every((hypothesis: { status: string }) => hypothesis.status !== "CONFIRMED")).toBe(true);
+  });
+
+  it("fills a non-empty safe degraded structured RCA from the user narrative without unknown evidence refs", async () => {
+    const requests: AiRequest[] = [];
+    const provider = async (request: AiRequest) => {
+      requests.push(request);
+      if (request.task === "PHOTO_ANALYSIS") throw new AiGatewayError("PROVIDER_UNAVAILABLE", "free vision pool unavailable", 503, request.model);
+      if (request.agentRole === "analyst" || request.agentRole === "critic") return response(finding);
+      throw new AiGatewayError("FREE_QUOTA_EXCEEDED", "free composer quota", 429, request.model);
+    };
+    const parsed = JSON.parse((await runRcaOrchestrator({
+      ...base,
+      photoImages: [{ evidenceRef: "seal-leak.jpg", imageData: "data:image/jpeg;base64,ZmFrZQ==" }],
+    }, ["seal-leak.jpg"], { enabled: true, technicalExpertEnabled: false, provider })).content);
+
+    expect(parsed.confidence).toBe(0);
+    expect(parsed.structuredRca.facts).toEqual([expect.objectContaining({ source: "USER_PROVIDED", evidenceRefs: ["narrative"] })]);
+    expect(parsed.structuredRca.symptoms).toHaveLength(1);
+    expect(parsed.structuredRca.hypotheses).toEqual([]);
+    expect(parsed.structuredRca.missingData.join(" ")).toContain("Photo Agent недоступен");
+    expect(parsed.structuredRca.facts.flatMap((fact: { evidenceRefs: string[] }) => fact.evidenceRefs).every((ref: string) => ["narrative", "seal-leak.jpg"].includes(ref))).toBe(true);
+  });
+
   it("preserves Photo Agent findings when Video Agent also runs", async () => {
     const requests: AiRequest[] = [];
     const photo = JSON.stringify({ visibleFacts: ["На корпусе виден след жидкости"], possibleDefects: [], hypotheses: [], missingData: ["Нет данных о давлении"], recommendedChecks: ["Осмотреть корпус"], confidence: 80 });
