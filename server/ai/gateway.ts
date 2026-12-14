@@ -5,6 +5,7 @@ import { AiGatewayError, type AiRequest, type AiResponse } from "./types";
 import { VISION_RESPONSE_FORMAT, withVisionContractMessages } from "./vision-contract";
 import { callFreeProvider, getFreeProviderStatus } from "./provider-router";
 import { checkOpenRouterApiKey } from "./openrouter-provider";
+import { checkGeminiApiKey } from "./gemini-provider";
 
 export async function runAiGateway(request: AiRequest): Promise<AiResponse> {
   // Every route is explicitly free-only; paid or unknown providers are never called.
@@ -40,7 +41,15 @@ export async function runAiGateway(request: AiRequest): Promise<AiResponse> {
 export async function getAiGatewayStatus() {
   const routing = getFreeProviderStatus();
   if (!ENV.openRouterApiKey && !routing.omniRouteConfigured) {
+    if (ENV.googleAiApiKey) {
+      const geminiStatus = await checkGeminiApiKey();
+      if (geminiStatus.ok) return { status: "ONLINE" as const, provider: "Gemini Free Tier", zeroCostOnly: true, modelCount: 1, routing };
+    }
     return { status: "NOT_CONFIGURED" as const, provider: "OpenRouter/OmniRoute", zeroCostOnly: true, modelCount: 0, routing };
+  }
+  if (ENV.googleAiApiKey) {
+    const geminiStatus = await checkGeminiApiKey();
+    if (geminiStatus.ok) return { status: "ONLINE" as const, provider: "Gemini Free Tier", zeroCostOnly: true, modelCount: 1, routing };
   }
   if (ENV.openRouterApiKey) {
     const keyStatus = await checkOpenRouterApiKey();

@@ -179,8 +179,51 @@ function normalizeStructuredRca(input: unknown): StructuredRca {
   return { facts, symptoms, hypotheses, missingData: raw.missingData.map((item) => (item as string).trim()) };
 }
 
+function normalizeKnownComposerVariant(input: unknown, knownEvidenceRefs = ["narrative"]): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const raw = input as Record<string, unknown>;
+  if (raw.pumpRcaResponse && typeof raw.pumpRcaResponse === "object") return normalizeKnownComposerVariant(raw.pumpRcaResponse, knownEvidenceRefs);
+  if (raw.executiveSummary) return input;
+  if (!(raw.summary || raw.problemDescription || raw.rcaBlocks || raw.smartRecommendations || raw.smartActionPlan || raw.facts || raw.structuredRca)) return input;
+  const blocks = raw.rcaBlocks && typeof raw.rcaBlocks === "object" ? raw.rcaBlocks as Record<string, unknown> : {};
+  const problem = blocks.problemStatement && typeof blocks.problemStatement === "object" ? blocks.problemStatement as Record<string, unknown> : undefined;
+  const sourceFacts: unknown[] = Array.isArray(raw.facts) ? raw.facts : (Array.isArray((raw.structuredRca as Record<string, unknown> | undefined)?.facts) ? (raw.structuredRca as Record<string, unknown>).facts as unknown[] : []);
+  const normalizeRefs = (entry: unknown) => {
+    const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+    const refs = Array.isArray(item.evidenceRefs) ? item.evidenceRefs.filter((ref): ref is string => typeof ref === "string") : [];
+    return [refs.find((ref) => knownEvidenceRefs.includes(ref)) ?? knownEvidenceRefs[0] ?? "narrative"];
+  };
+  const facts = sourceFacts.length ? sourceFacts.map((entry) => entry && typeof entry === "object" ? { ...(entry as Record<string, unknown>), evidenceRefs: normalizeRefs(entry) } : entry) : (problem?.description ? [{ statement: String(problem.description), source: "USER_PROVIDED", evidenceRefs: ["narrative"] }] : []);
+  const sourceSymptoms: unknown[] = Array.isArray(raw.symptoms) ? raw.symptoms : (Array.isArray((raw.structuredRca as Record<string, unknown> | undefined)?.symptoms) ? (raw.structuredRca as Record<string, unknown>).symptoms as unknown[] : []);
+  const symptoms = sourceSymptoms.length ? sourceSymptoms.map((entry) => entry && typeof entry === "object" ? { ...(entry as Record<string, unknown>), evidenceRefs: normalizeRefs(entry) } : entry) : (problem?.description ? [{ statement: String(problem.description), evidenceRefs: ["narrative"] }] : []);
+  const roots = Array.isArray(blocks.rootCauses) ? blocks.rootCauses : [];
+  const hypotheses = roots.map((root) => {
+    const item = root && typeof root === "object" ? root as Record<string, unknown> : {};
+    const rawConfidence = Number(item.confidence);
+    return { statement: String(item.description ?? item.statement ?? "Неустановленная возможная причина; требуется проверка."), supportingFactIndexes: facts.length ? [0] : [], confidence: Number.isInteger(item.confidence) ? Number(item.confidence) : Math.max(0, Math.min(100, Math.round(rawConfidence * 100) || 0)), status: "OPEN" };
+  }).filter((item) => item.supportingFactIndexes.length > 0);
+  const structured = raw.structuredRca && typeof raw.structuredRca === "object" ? raw.structuredRca as Record<string, unknown> : {};
+  const missingData = Array.isArray(structured.missingData) ? structured.missingData : [];
+  const recommendations = Array.isArray(raw.smartRecommendations) ? raw.smartRecommendations : (Array.isArray(raw.smartActionPlan) ? raw.smartActionPlan : (Array.isArray(raw.smartActions) ? raw.smartActions : []));
+  const smartActions = recommendations.map((action) => {
+    const item = action && typeof action === "object" ? action as Record<string, unknown> : {};
+    return { priority: "HIGH", specific: String(item.specific ?? item.action ?? "Собрать недостающие данные и проверить исходные evidence."), measurable: String(item.measurable ?? item.successCriteria ?? "Проверка выполнена и результат приложен к расследованию."), achievable: "Выполнить штатной инженерной проверкой.", relevant: "Не принимать гипотезу за подтверждённую причину.", timeBound: String(item.timeBound ?? item.dueDate ?? "До принятия решения о ремонте.") };
+  });
+  return {
+    executiveSummary: raw.executiveSummary ?? raw.summary ?? "Предварительный RCA требует проверки исходных данных.",
+    physicalCause: "Физическая причина не установлена; представленные возможные причины остаются гипотезами.",
+    humanFactor: "Человеческий фактор не установлен; подтверждающие данные отсутствуют.",
+    systemicCause: "Системная причина не установлена; подтверждающие данные отсутствуют.",
+    smartActions: smartActions.length ? smartActions : [{ priority: "HIGH", specific: "Собрать недостающие данные и проверить исходные evidence.", measurable: "Получить документированный результат проверки.", achievable: "Выполнить инженерной проверкой.", relevant: "Не подтверждать гипотезу без доказательств.", timeBound: "До принятия решения о ремонте." }],
+    confidence: Number.isInteger(raw.confidence) ? raw.confidence : Math.max(0, Math.min(100, Math.round(Number(raw.confidenceScore) * 100) || 0)),
+    openQuestions: Array.isArray(raw.openQuestions) ? raw.openQuestions : ["Какие измерения и документы подтверждают возможную причину?"] ,
+    methodNotes: "Gemini вернул альтернативную RCA-структуру; поля приведены к контракту без подтверждения гипотез.",
+    structuredRca: { facts, symptoms, hypotheses, missingData },
+  };
+}
+
 export function normalizeAndValidateRca(input: unknown, options?: { knownEvidenceRefs?: string[] }): ValidatedRcaResult {
-  const value = parseJsonPayload(input);
+  const value = normalizeKnownComposerVariant(parseJsonPayload(input), options?.knownEvidenceRefs ?? ["narrative"]);
   if (typeof input === "string" && typeof value === "string") fail("response is not valid JSON");
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("root must be an object");
   const raw = value as Record<string, unknown>;

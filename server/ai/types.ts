@@ -68,7 +68,7 @@ export type AiResponse = {
   content: string;
   model: string;
   usage: AiUsage;
-  provider: "openrouter" | "omniroute";
+  provider: "openrouter" | "omniroute" | "google";
 };
 
 export class AiGatewayError extends Error {

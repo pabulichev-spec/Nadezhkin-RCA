@@ -13,6 +13,7 @@ export const ENV = {
   isProduction,
   forgeApiUrl: process.env.BUILT_IN_FORGE_API_URL ?? "",
   forgeApiKey: process.env.BUILT_IN_FORGE_API_KEY ?? "",
+  googleAiApiKey: process.env.GOOGLE_AI_API_KEY ?? "",
   openRouterApiKey: process.env.OPENROUTER_API_KEY ?? "",
   openRouterGeneralModel: process.env.OPENROUTER_GENERAL_MODEL ?? "",
   openRouterReasoningModel: process.env.OPENROUTER_REASONING_MODEL ?? "",

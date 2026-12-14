@@ -1,6 +1,7 @@
 import { ENV } from "../_core/env";
 import { callOmniRoute, getOmniRouteFreeModelIds, isOmniRouteConfigured } from "./omniroute-provider";
 import { callOpenRouter } from "./openrouter-provider";
+import { callGemini } from "./gemini-provider";
 import { recordFreeRouteFailure, recordFreeRouteSuccess, runFreeRouteFailover } from "./free-pool";
 import { AiGatewayError, type AiRequest, type AiResponse } from "./types";
 
@@ -22,6 +23,13 @@ export function isVisionRequest(request: AiRequest) {
 
 export async function callFreeProvider(request: AiRequest): Promise<AiResponse> {
   const excluded = [...(request.excludeModels ?? [])];
+  if (ENV.googleAiApiKey) {
+    try {
+      return await callGemini(request);
+    } catch (error) {
+      if (error instanceof AiGatewayError && !FALLBACKABLE_ERRORS.has(error.code)) throw error;
+    }
+  }
   // The current OmniRoute adapter is text-only. Vision remains on the existing
   // capability-filtered OpenRouter free pool rather than failing closed.
   if (canUseOmniRoute() && !isVisionRequest(request)) {
@@ -54,6 +62,8 @@ export async function callFreeProvider(request: AiRequest): Promise<AiResponse> 
 
 export function getFreeProviderStatus() {
   return {
+    geminiConfigured: Boolean(ENV.googleAiApiKey),
+    geminiModel: ENV.googleAiApiKey ? "gemini-flash-lite-latest" : undefined,
     omniRouteEnabled: ENV.omniRouteEnabled,
     omniRouteConfigured: canUseOmniRoute(),
     omniRouteModelCount: canUseOmniRoute() ? ENV.omniRouteFreeModels.length : 0,

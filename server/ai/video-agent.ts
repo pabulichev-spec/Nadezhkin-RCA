@@ -66,7 +66,7 @@ const VIDEO_SYSTEM_PROMPT = `Ты — Video Agent системы RCA для пр
 - missingData: укажи то, что нельзя установить по кадрам, включая звук, вибрацию, давление, температуру и внутреннее состояние.
 - recommendedChecks: конкретные проверки инженера.
 - confidence относится только к визуальным наблюдениям.
-Не используй имя файла или заметки как визуальное доказательство.`;
+Не используй имя файла или заметки как визуальное доказательство. В sequenceEvents обязательно используй поля timestampMs, observation и significance; не заменяй их полем description. Все поля верхнего уровня обязательны, включая confidence (целое число 0–100).`;
 
 function normalizeVideoResult(content: string, frames: VideoFrameInput[]): VideoAnalysisResult {
   let parsed: unknown;
@@ -76,7 +76,21 @@ function normalizeVideoResult(content: string, frames: VideoFrameInput[]): Video
     throw new AiGatewayError("INVALID_AI_RESPONSE", "Video Agent returned invalid JSON.");
   }
   if (!parsed || typeof parsed !== "object") throw new AiGatewayError("INVALID_AI_RESPONSE", "Video Agent returned an invalid result.");
-  const value = parsed as Record<string, unknown>;
+  const rawValue = parsed as Record<string, unknown>;
+  const value: Record<string, unknown> = {
+    ...rawValue,
+    sequenceEvents: Array.isArray(rawValue.sequenceEvents)
+      ? rawValue.sequenceEvents.map((event) => {
+        if (!event || typeof event !== "object") return event;
+        const candidate = event as Record<string, unknown>;
+        return {
+          ...candidate,
+          observation: candidate.observation ?? candidate.description,
+          significance: candidate.significance ?? "Значимость отдельного кадра не установлена без непрерывного движения и дополнительных измерений.",
+        };
+      })
+      : rawValue.sequenceEvents,
+  };
   const stringArray = (field: string) => Array.isArray(value[field]) && (value[field] as unknown[]).every((item) => typeof item === "string")
     ? value[field] as string[]
     : undefined;

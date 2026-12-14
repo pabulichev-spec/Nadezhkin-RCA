@@ -70,13 +70,33 @@ const composerFormat = () => ({
 function parseFinding(content: string): AgentFinding {
   try {
     const raw = parseJsonPayload(content) as Record<string, unknown>;
-    const parsed = raw && typeof raw === "object" ? {
-      ...raw,
-      facts: raw.facts,
-      symptoms: raw.symptoms,
-      hypotheses: raw.hypotheses,
-      missingData: raw.missingData ?? raw.missing_data,
-    } as AgentFinding : raw as AgentFinding;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("agent finding is not an object");
+    const normalizeEvidenceRefs = (entry: Record<string, unknown>) => {
+      const refs = entry.evidenceRefs ?? entry.evidence_refs ?? entry.factRefs ?? entry.fact_refs;
+      if (Array.isArray(refs)) return refs.filter((ref): ref is string => typeof ref === "string");
+      if (typeof entry.evidenceRef === "string") return [entry.evidenceRef];
+      return [];
+    };
+    const normalizeList = (value: unknown) => Array.isArray(value) ? value : [];
+    const facts = normalizeList(raw.facts).map((entry) => {
+      const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+      return { statement: String(item.statement ?? item.description ?? ""), source: String(item.source ?? "UNKNOWN"), evidenceRefs: normalizeEvidenceRefs(item) };
+    });
+    const symptoms = normalizeList(raw.symptoms).map((entry) => {
+      const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+      return { statement: String(item.statement ?? item.description ?? ""), evidenceRefs: normalizeEvidenceRefs(item) };
+    });
+    const hypotheses = normalizeList(raw.hypotheses).map((entry) => {
+      const item = entry && typeof entry === "object" ? entry as Record<string, unknown> : {};
+      const confidence = Number.isInteger(item.confidence) ? Number(item.confidence) : 0;
+      return { statement: String(item.statement ?? item.description ?? ""), supportingFactIndexes: Array.isArray(item.supportingFactIndexes) ? item.supportingFactIndexes.filter((index): index is number => Number.isInteger(index)) : [], confidence, status: String(item.status ?? "OPEN") };
+    });
+    const review = raw.criticReview && typeof raw.criticReview === "object" ? raw.criticReview as Record<string, unknown> : undefined;
+    const reviewMissing = review ? [review.missedData, review.missingDataCheck, review.unsupportedFacts, review.invalidEvidenceRefs].flatMap(normalizeList) : [];
+    const missingData = [...normalizeList(raw.missingData ?? raw.missing_data), ...reviewMissing]
+      .map((entry) => entry && typeof entry === "object" ? String((entry as Record<string, unknown>).description ?? "") : String(entry))
+      .filter(Boolean);
+    const parsed: AgentFinding = { facts, symptoms, hypotheses, missingData };
     if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.facts) || !Array.isArray(parsed.symptoms) || !Array.isArray(parsed.hypotheses) || !Array.isArray(parsed.missingData)) {
       throw new Error("agent finding schema mismatch");
     }

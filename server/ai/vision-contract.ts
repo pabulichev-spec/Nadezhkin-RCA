@@ -18,26 +18,31 @@ export const VISION_RESPONSE_FORMAT = {
       properties: {
         visibleFacts: {
           type: "array",
+          minItems: 1,
           items: { type: "string", minLength: 1 },
           description: "Only directly visible observations from the image.",
         },
         possibleDefects: {
           type: "array",
+          minItems: 1,
           items: { type: "string", minLength: 1 },
           description: "Possible visual defects, never confirmed root causes.",
         },
         hypotheses: {
           type: "array",
+          minItems: 1,
           items: { type: "string", minLength: 1 },
           description: "Open hypotheses suggested by visible evidence.",
         },
         missingData: {
           type: "array",
+          minItems: 1,
           items: { type: "string", minLength: 1 },
           description: "Things that cannot be established from this image alone.",
         },
         recommendedChecks: {
           type: "array",
+          minItems: 1,
           items: { type: "string", minLength: 1 },
           description: "Concrete field checks needed to verify the observations.",
         },
@@ -62,10 +67,11 @@ export const VISION_SYSTEM_PROMPT = `Ты — модуль визуальной 
 
 Правила:
 - visibleFacts: только непосредственно видимые признаки. Описывай форму, расположение, цвет, трещины, течи, коррозию, деформации и положение деталей. Не называй причину доказанной.
-- possibleDefects: только возможные визуальные дефекты. Если дефект нельзя уверенно определить, оставь массив пустым.
-- hypotheses: только открытые гипотезы. Не превращай гипотезу в факт.
+- possibleDefects: только возможные визуальные дефекты. Если дефект нельзя определить, напиши, что визуальный дефект не подтверждён.
+- hypotheses: только открытые гипотезы. Не превращай гипотезу в факт; если гипотеза невозможна, укажи, что гипотеза не сформирована из-за недостатка визуальных данных.
 - missingData: укажи, что невозможно определить по одному изображению: внутреннее состояние, вибрацию, давление, температуру, ток двигателя и момент возникновения повреждения. Если изображение информативно, всё равно укажи существенные полевые проверки.
 - recommendedChecks: конкретные проверяемые действия инженера. Не утверждай, что проверка уже выполнена.
+- Каждый из пяти массивов должен содержать минимум одну непустую строку. При отсутствии достаточных данных используй честное описание ограничения, а не пустой массив и не выдумывай факт.
 - confidence: целое число 0–100 только для визуального наблюдения, а не для коренной причины.
 
 Никогда не выдавай описание имени файла или metadata за наблюдение.`;
